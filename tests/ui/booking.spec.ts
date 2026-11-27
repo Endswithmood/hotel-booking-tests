@@ -31,11 +31,15 @@ test.describe('Booking UI', () => {
 
         // Проверяем, что нужная комната появилась
         const roomCard = page.locator('.room-card').filter({
-            has: page.getByRole('heading', {
-                name: availableBooking.room.type,
-                exact: true,
-            }),
-        });
+    has: page.locator(
+        `a[href*="reservation/${availableBooking.room.roomid}?"]`
+    ),
+});
+
+await expect(roomCard.getByRole('heading', {
+    name: availableBooking.room.type,
+    exact: true,
+})).toBeVisible();
 
         await expect(roomCard).toBeVisible();
 
@@ -96,11 +100,15 @@ test.describe('Booking UI', () => {
         await page.getByRole('button', { name: 'Check Availability' }).click();
 
         const roomCard = page.locator('.room-card').filter({
-            has: page.getByRole('heading', {
-                name: availableBooking.room.type,
-                exact: true,
-            }),
-        });
+    has: page.locator(
+        `a[href*="reservation/${availableBooking.room.roomid}?"]`
+    ),
+});
+
+await expect(roomCard.getByRole('heading', {
+    name: availableBooking.room.type,
+    exact: true,
+})).toBeVisible();
 
         await expect(roomCard).toBeVisible();
 
@@ -131,6 +139,26 @@ test.describe('Booking UI', () => {
         await expect(
             page.getByRole('heading', { name: 'Book This Room' })
         ).toBeVisible();
+
+        // Исправляем ошибку валидации.
+await page.getByLabel('Firstname').fill('Automation');
+
+await page.getByRole('button', {
+    name: 'Reserve Now',
+}).click();
+
+// Проверяем успешное бронирование после исправления.
+await expect(
+    page.getByRole('heading', { name: 'Booking Confirmed' })
+).toBeVisible();
+
+await expect(
+    page.getByText(
+        `${availableBooking.checkin} - ${availableBooking.checkout}`
+    )
+).toBeVisible();
+
+
     });
 
 });
