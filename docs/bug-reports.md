@@ -184,6 +184,8 @@
 **Повторный API-прогон.** На запрос `POST /ui-api/booking` с полем `"phone": "abcdefghijk"` сервер ответил `201 Created` и вернул `bookingid: 11`. Сервер подтвердил создание брони с телефоном, состоящим только из букв.
  [Первая](https://drive.google.com/file/d/1fDra6oLVLfTmrKFpV4M-XC5lIL1j5hJX/view?usp=sharing). [Вторая](https://drive.google.com/file/d/1ZGeBQCK7Gg9RJCzdPHTLu96PgWtkuJME/view?usp=sharing). [Третья](https://drive.google.com/file/d/1vAn1HzuZXXyeJXw0T7fLsLF4wFI2oq5s/view?usp=sharing).
 
+<a id="bug-009"></a>
+
 ## BUG-009 — API поиска возвращает занятый номер на пересекающиеся даты
 
 **Окружение и предусловия.** Тестовый стенд, прямые HTTP-запросы, 27.11.2026. Номер **Single 101**, `roomid: 1`, свободен на три последовательные будущие ночи. Для повторного прогона выбрать свой свободный интервал и использовать вымышленные данные гостя.

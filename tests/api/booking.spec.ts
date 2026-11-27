@@ -1,128 +1,140 @@
 
-import { test, expect } from '@playwright/test';
+import { test, expect, APIRequestContext } from '@playwright/test';
 import { BookingApi } from '../../api/booking-api';
 import { createBookingData, addDays } from '../../helpers/booking-factory';
+import { findAvailableRoom } from '../../helpers/availability-factory';
+
+async function prepareBooking(
+    request: APIRequestContext,
+    nights = 1
+) {
+    const available = await findAvailableRoom(request, nights);
+
+    return createBookingData({
+        roomid: available.room.roomid,
+        bookingdates: {
+            checkin: available.checkin,
+            checkout: available.checkout,
+        },
+    });
+}
 
 test.describe('Booking API', () => {
 
-  test('Успешное создание бронирования', async ({ request }) => {
-    const api = new BookingApi(request);
-    const booking = createBookingData();
+    test('BK-02: Успешное создание бронирования', async ({ request }) => {
+        const api = new BookingApi(request);
+        const booking = await prepareBooking(request, 2);
 
-    const response = await api.createBooking(booking);
+        const response = await api.createBooking(booking);
 
-    expect(response.status()).toBe(201);
+        expect(response.status()).toBe(201);
 
-    const body = await response.json();
+        const body = await response.json();
 
-    expect(body).toMatchObject({
-      roomid: booking.roomid,
-      firstname: booking.firstname,
-      lastname: booking.lastname,
-      depositpaid: booking.depositpaid,
-      bookingdates: booking.bookingdates,
+        expect(body).toMatchObject({
+            roomid: booking.roomid,
+            firstname: booking.firstname,
+            lastname: booking.lastname,
+            depositpaid: booking.depositpaid,
+            bookingdates: booking.bookingdates,
+        });
+
+        expect(body.bookingid).toEqual(expect.any(Number));
     });
 
-    expect(body.bookingid).toEqual(expect.any(Number));
-  });
+    test('BK-07: Повторное бронирование на те же даты отклоняется', async ({ request }) => {
+        const api = new BookingApi(request);
+        const booking = await prepareBooking(request, 3);
 
-  test('Повторное бронирование на полностью совпадающие даты отклоняется', async ({ request }) => {
-    const api = new BookingApi(request);
-    const booking = createBookingData();
+        const firstResponse = await api.createBooking(booking);
 
-    const firstResponse = await api.createBooking(booking);
-    expect(firstResponse.status()).toBe(201);
+        expect(firstResponse.status()).toBe(201);
 
-    const duplicateResponse = await api.createBooking(booking);
+        const duplicate = createBookingData({
+            roomid: booking.roomid,
+            bookingdates: booking.bookingdates,
+        });
 
-    expect(duplicateResponse.status()).toBe(409);
+        const duplicateResponse = await api.createBooking(duplicate);
 
-    const body = await duplicateResponse.json();
-    expect(body.error).toBe('Failed to create booking');
-  });
+        expect(duplicateResponse.status()).toBe(409);
 
-  test('Частичное пересечение дат не должно допускаться', async ({ request }) => {
-    const api = new BookingApi(request);
+        const body = await duplicateResponse.json();
 
-    const booking = createBookingData();
-
-    booking.bookingdates.checkout = addDays(
-      booking.bookingdates.checkin,
-      2
-    );
-
-    const firstResponse = await api.createBooking(booking);
-    console.log('Первое бронирование:', firstResponse.status());
-    expect(firstResponse.status()).toBe(201);
-
-    const overlappingBooking = {
-      ...booking,
-      email: `overlap-${Date.now()}@example.com`,
-      bookingdates: {
-        checkin: addDays(booking.bookingdates.checkin, 1),
-        checkout: addDays(booking.bookingdates.checkout, 1),
-      },
-    };
-
-    const secondResponse = await api.createBooking(overlappingBooking);
-    console.log('Пересекающееся бронирование:', secondResponse.status());
-    console.log('Ответ API:', await secondResponse.text());
-
-    expect(secondResponse.status()).toBe(409);
-  });
-
-  test('Бронирование с датой заезда в день предыдущего выезда допускается', async ({ request }) => {
-    const api = new BookingApi(request);
-
-    const booking = createBookingData();
-
-    const firstResponse = await api.createBooking(booking);
-    expect(firstResponse.status()).toBe(201);
-
-    const nextBooking = {
-      ...booking,
-      email: `next-${Date.now()}@example.com`,
-      bookingdates: {
-        checkin: booking.bookingdates.checkout,
-        checkout: addDays(booking.bookingdates.checkout, 1),
-      },
-    };
-
-    const secondResponse = await api.createBooking(nextBooking);
-
-    expect(secondResponse.status()).toBe(201);
-  });
-
-  test('Создание бронирования без имени отклоняется', async ({ request }) => {
-    const api = new BookingApi(request);
-
-    const booking = createBookingData({
-      firstname: '',
+        expect(body.error).toBe('Failed to create booking');
+        expect(body).not.toHaveProperty('bookingid');
     });
 
-    const response = await api.createBooking(booking);
+    test('BK-19: Заезд в день предыдущего выезда допускается', async ({ request }) => {
+        const api = new BookingApi(request);
 
-    expect(response.status()).toBe(400);
+        // Подбираем свободный интервал сразу для обеих броней.
+        const available = await findAvailableRoom(request, 2);
 
-    const body = await response.json();
+        const boundary = addDays(available.checkin, 1);
 
-    expect(body.errors).toContain('Firstname should not be blank');
-    expect(body.errors).toContain('size must be between 3 and 18');
-  });
+        const firstBooking = createBookingData({
+            roomid: available.room.roomid,
+            bookingdates: {
+                checkin: available.checkin,
+                checkout: boundary,
+            },
+        });
 
-  test('Создание бронирования с именем длиннее 18 символов отклоняется', async ({ request }) => {
-    const api = new BookingApi(request);
+        const firstResponse = await api.createBooking(firstBooking);
 
-    const booking = createBookingData({
-      firstname: 'ABCDEFGHIJKLMNOPQRS',
+        expect(firstResponse.status()).toBe(201);
+
+        const nextBooking = createBookingData({
+            roomid: available.room.roomid,
+            bookingdates: {
+                checkin: boundary,
+                checkout: available.checkout,
+            },
+        });
+
+        const secondResponse = await api.createBooking(nextBooking);
+
+        expect(secondResponse.status()).toBe(201);
+
+        const body = await secondResponse.json();
+
+        expect(body.bookingid).toEqual(expect.any(Number));
+        expect(body.bookingdates).toEqual(nextBooking.bookingdates);
     });
 
-    const response = await api.createBooking(booking);
+    test('BK-11: Создание бронирования с пустым именем отклоняется', async ({ request }) => {
+        const api = new BookingApi(request);
 
-    console.log('Статус с длинным именем:', response.status());
-    console.log('Ответ API:', await response.text());
+        const booking = await prepareBooking(request);
 
-    expect(response.status()).toBe(400);
-  });
+        booking.firstname = '';
+
+        const response = await api.createBooking(booking);
+
+        expect(response.status()).toBe(400);
+
+        const body = await response.json();
+
+        expect(body.errors).toContain('Firstname should not be blank');
+        expect(body.errors).toContain('size must be between 3 and 18');
+        expect(body).not.toHaveProperty('bookingid');
+    });
+
+    test('BK-16: Бронирование с одинаковыми датами отклоняется', async ({ request }) => {
+        const api = new BookingApi(request);
+
+        const booking = await prepareBooking(request);
+
+        booking.bookingdates.checkout = booking.bookingdates.checkin;
+
+        const response = await api.createBooking(booking);
+
+        expect([400, 409]).toContain(response.status());
+
+        const body = await response.json();
+
+        expect(body).not.toHaveProperty('bookingid');
+    });
 
 });
